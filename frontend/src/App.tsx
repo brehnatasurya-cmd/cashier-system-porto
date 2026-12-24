@@ -1,95 +1,299 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { api, Dashboard, Order, Product, rupiah, User } from './api';
+import type { FormEvent, ReactNode } from 'react';
+import { api, type Dashboard, type Order, type Product, rupiah, type User } from './api';
 
 type Page = 'dashboard' | 'pos' | 'payment' | 'success';
-const nav = [{ id: 'dashboard', label: 'Dashboard', icon: '▦', ready: true }, { id: 'pos', label: 'Kasir / POS', icon: '▣', ready: true }, { id: 'menu', label: 'Manajemen Menu', icon: '▤', ready: false }, { id: 'stock', label: 'Manajemen Stok', icon: '◇', ready: false }, { id: 'history', label: 'Riwayat Transaksi', icon: '◷', ready: false }, { id: 'reports', label: 'Laporan Penjualan', icon: '▥', ready: false }];
+type IconName = 'brand' | 'dashboard' | 'pos' | 'menu' | 'stock' | 'history' | 'report' | 'settings' | 'logout' | 'calendar' | 'bell' | 'person' | 'chevron' | 'arrow' | 'receipt' | 'warning' | 'search' | 'plus' | 'minus' | 'bag' | 'note' | 'back' | 'check' | 'print' | 'user' | 'lock' | 'eye' | 'cash' | 'qris' | 'card' | 'close';
+
+const navItems: { id: Page | 'menu-admin' | 'stock-admin' | 'history-admin' | 'report-admin'; label: string; icon: IconName; ready: boolean }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', ready: true },
+  { id: 'pos', label: 'Kasir / POS', icon: 'pos', ready: true },
+  { id: 'menu-admin', label: 'Manajemen Menu', icon: 'menu', ready: false },
+  { id: 'stock-admin', label: 'Manajemen Stok', icon: 'stock', ready: false },
+  { id: 'history-admin', label: 'Riwayat Transaksi', icon: 'history', ready: false },
+  { id: 'report-admin', label: 'Laporan Penjualan', icon: 'report', ready: false },
+];
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [page, setPage] = useState<Page>('dashboard');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<{ id: number; name: string }[]>([]);
   const [category, setCategory] = useState<number | null>(null);
   const [search, setSearch] = useState('');
   const [order, setOrder] = useState<Order | null>(null);
-  const [change, setChange] = useState(0);
-  const [received, setReceived] = useState('');
+  const [orderType, setOrderType] = useState<Order['order_type']>('dine_in');
+  const [tableNumber, setTableNumber] = useState('');
   const [method, setMethod] = useState('cash');
-  const [draftType, setDraftType] = useState<Order['order_type']>('dine_in');
-  const [draftTable, setDraftTable] = useState('');
-  const [message, setMessage] = useState('');
+  const [received, setReceived] = useState('');
+  const [change, setChange] = useState(0);
 
-  const loadDashboard = useCallback(async () => { const result = await api.dashboard(); setDashboard(result.data); }, []);
-  const loadProducts = useCallback(async () => { const result = await api.products(search); setProducts(result.data); setCategories(result.categories); }, [search]);
-  useEffect(() => { api.me().then(({ user: current }) => { setUser(current); return loadDashboard(); }).catch(() => undefined).finally(() => setLoading(false)); }, [loadDashboard]);
-  useEffect(() => { if (user && page === 'pos') loadProducts().catch(e => setError(e.message)); }, [user, page, loadProducts]);
-  const run = async (action: () => Promise<void>) => { setError(''); setMessage(''); try { await action(); } catch (e) { setError(e instanceof Error ? e.message : 'Terjadi kesalahan.'); } };
-  const filtered = useMemo(() => products.filter(p => category === null || p.category_id === category), [products, category]);
+  const loadDashboard = useCallback(async () => {
+    const result = await api.dashboard();
+    setDashboard(result.data);
+  }, []);
+  const loadProducts = useCallback(async () => {
+    const result = await api.products(search);
+    setProducts(result.data);
+    setCategories(result.categories);
+  }, [search]);
 
-  if (loading) return <div className="loading-screen" aria-live="polite">Memuat ruang kasir…</div>;
-  if (!user) return <Login onLogin={(u) => { setUser(u); loadDashboard().catch(e => setError(e.message)); }} />;
-  const refreshOrder = (next: Order) => setOrder(next);
-  const startOrder = async () => { setPage('pos'); };
-  const addProduct = async (product: Product) => { let active = order; if (!active) { if (draftType === 'dine_in' && !draftTable.trim()) throw new Error('Isi nomor meja sebelum menambahkan menu.'); const { data } = await api.createOrder(draftType, draftType === 'dine_in' ? draftTable.trim() : null); active = data; } const { data } = await api.addItem(active.id, product.id); refreshOrder(data); };
-  const openPayment = async () => { if (!order || !order.items.length) return; setPage('payment'); setReceived(String(order.total)); };
-  const completePayment = async () => { if (!order) return; const result = await api.pay(order.id, method, Number(received)); setOrder(result.data.order); setChange(result.data.change); setPage('success'); await loadDashboard(); };
-  const signOut = () => run(async () => { await api.logout(); setUser(null); setOrder(null); });
+  useEffect(() => {
+    api.me().then(({ user: current }) => {
+      setUser(current);
+      return loadDashboard();
+    }).catch(() => undefined).finally(() => setLoading(false));
+  }, [loadDashboard]);
 
+  useEffect(() => {
+    if (user && page === 'pos') loadProducts().catch((cause: unknown) => setError(errorMessage(cause)));
+  }, [user, page, loadProducts]);
+
+  const run = async (action: () => Promise<void>) => {
+    setError('');
+    setNotice('');
+    try { await action(); } catch (cause) { setError(errorMessage(cause)); }
+  };
+  const filteredProducts = useMemo(() => products.filter((product) => category === null || product.category_id === category), [products, category]);
+
+  if (loading) return <div className="loading-screen" aria-live="polite">Memuat ruang kasir</div>;
+  if (!user) return <Login onLogin={(nextUser) => {
+    setUser(nextUser);
+    loadDashboard().catch((cause: unknown) => setError(errorMessage(cause)));
+  }} />;
+
+  const addProduct = async (product: Product) => {
+    let activeOrder = order;
+    if (!activeOrder) {
+      if (orderType === 'dine_in' && !tableNumber.trim()) throw new Error('Isi nomor meja sebelum menambahkan menu.');
+      const created = await api.createOrder(orderType, orderType === 'dine_in' ? tableNumber.trim() : null);
+      activeOrder = created.data;
+    }
+    const result = await api.addItem(activeOrder.id, product.id);
+    setOrder(result.data);
+  };
+  const changeQuantity = async (item: Order['items'][number], quantity: number) => {
+    if (!order) return;
+    const result = quantity < 1
+      ? await api.removeItem(order.id, item.id)
+      : await api.quantity(order.id, item.id, quantity);
+    setOrder(result.data);
+  };
+  const updateOrder = async (values: Partial<Pick<Order, 'order_type' | 'table_number' | 'note'>>) => {
+    if (!order) return;
+    const result = await api.updateOrder(order.id, values);
+    setOrder(result.data);
+  };
+  const openPayment = () => {
+    if (!order?.items.length) return;
+    setReceived(String(order.total));
+    setPage('payment');
+  };
+  const completePayment = async () => {
+    if (!order) return;
+    const result = await api.pay(order.id, method, Number(received));
+    setOrder(result.data.order);
+    setChange(result.data.change);
+    setPage('success');
+    await loadDashboard();
+  };
+  const signOut = () => run(async () => {
+    await api.logout();
+    setUser(null);
+    setOrder(null);
+    setPage('dashboard');
+  });
+
+  const heading = page === 'pos' ? 'Kasir / POS' : page === 'payment' ? 'Pembayaran' : page === 'success' ? 'Transaksi selesai' : 'Dashboard';
   return <div className="app-shell">
-    <aside className="sidebar">
-      <a className="brand" href="#dashboard" onClick={() => setPage('dashboard')}><span className="brand-mark">▤</span><span><b>Cashier System</b><small>RUANG KASIR</small></span></a>
-      <div className="outlet"><i /> <span><b>{user.outlet.name}</b><small>Outlet aktif</small></span></div>
-      <p className="nav-label">WORKSPACE</p>
-      <nav>{nav.map(item => <button key={item.id} disabled={!item.ready} title={!item.ready ? 'Belum tersedia' : undefined} className={`nav-item ${page === item.id ? 'active' : ''}`} onClick={() => item.id === 'pos' || item.id === 'dashboard' ? setPage(item.id) : undefined}><span className="nav-icon" aria-hidden="true">{item.icon}</span>{item.label}</button>)}</nav>
-      <div className="side-bottom"><button className="nav-item" onClick={() => setError('Pengaturan belum tersedia.')}><span className="nav-icon">⚙</span>Pengaturan</button><button className="nav-item" onClick={signOut}><span className="nav-icon">⇥</span>Logout</button></div>
-    </aside>
+    <Sidebar page={page} outletName={user.outlet.name} onNavigate={setPage} onLogout={signOut} onSettings={() => setError('Pengaturan belum tersedia.')} />
     <main className="workspace">
-      <header className="topbar"><div className="breadcrumb">Workspace <span>/</span> <b>{page === 'pos' ? 'Kasir / POS' : page === 'payment' ? 'Pembayaran' : page === 'success' ? 'Transaksi selesai' : 'Dashboard'}</b></div><div className="top-actions"><span className="date">◷ &nbsp;{new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date())} WIB</span><button className="icon-button" aria-label="Notifikasi">♧</button><span className="avatar">{user.name.slice(0, 1)}</span><span className="user-name">{user.name}<small>Kasir</small></span></div></header>
-      {error && <div className="notice error" role="alert">{error}<button onClick={() => setError('')} aria-label="Tutup pesan">×</button></div>}
-      {message && <div className="notice success" role="status">{message}<button onClick={() => setMessage('')} aria-label="Tutup pesan">×</button></div>}
-      {page === 'dashboard' && <DashboardPage data={dashboard} outletName={user.outlet.name} onOpenPOS={startOrder} />}
-      {page === 'pos' && <PosPage products={filtered} categories={categories} selectedCategory={category} onCategory={setCategory} search={search} onSearch={setSearch} order={order} draftType={draftType} draftTable={draftTable} onDraftChange={v => { if (v.order_type) setDraftType(v.order_type); if (v.table_number !== undefined) setDraftTable(v.table_number ?? ''); }} onAdd={p => run(() => addProduct(p))} onQuantity={(item, qty) => order && run(async () => { const { data } = qty < 1 ? await api.removeItem(order.id, item.id) : await api.quantity(order.id, item.id, qty); setOrder(data); })} onOrderChange={values => order && run(async () => { const { data } = await api.updateOrder(order.id, values); setOrder(data); })} onNote={note => order && run(async () => { const { data } = await api.updateOrder(order.id, { note }); setOrder(data); })} onPayment={openPayment} onSaved={() => setMessage('Pesanan sudah tersimpan otomatis.')} />}
-      {page === 'payment' && order && <PaymentPage order={order} method={method} setMethod={setMethod} received={received} setReceived={setReceived} onBack={() => setPage('pos')} onConfirm={() => run(completePayment)} />}
-      {page === 'success' && order && <SuccessPage order={order} change={change} received={Number(received)} onNew={() => { setOrder(null); setPage('pos'); }} />}
+      <Topbar heading={heading} user={user} onNotifications={() => setNotice('Tidak ada notifikasi baru.')} />
+      {error && <Notice kind="error" onClose={() => setError('')}>{error}</Notice>}
+      {notice && <Notice kind="success" onClose={() => setNotice('')}>{notice}</Notice>}
+      {page === 'dashboard' && <DashboardPage data={dashboard} outletName={user.outlet.name} userName={user.name} onOpenPOS={() => setPage('pos')} />}
+      {page === 'pos' && <PosPage
+        products={filteredProducts} categories={categories} selectedCategory={category} onCategory={setCategory}
+        search={search} onSearch={setSearch} order={order} orderType={orderType} tableNumber={tableNumber}
+        onOrderType={setOrderType} onTableNumber={setTableNumber} onAdd={(product) => run(() => addProduct(product))}
+        onQuantity={(item, quantity) => run(() => changeQuantity(item, quantity))}
+        onOrderChange={(values) => run(() => updateOrder(values))}
+        onNote={(note) => run(() => updateOrder({ note }))} onPayment={openPayment}
+        onSaved={() => setNotice('Pesanan tersimpan.')}
+      />}
+      {page === 'payment' && order && <PaymentPage order={order} method={method} onMethod={setMethod} received={received} onReceived={setReceived} onBack={() => setPage('pos')} onConfirm={() => run(completePayment)} />}
+      {page === 'success' && order && <SuccessPage order={order} change={change} onNew={() => { setOrder(null); setPage('pos'); }} />}
     </main>
   </div>;
 }
 
+function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  const shapes: Record<IconName, ReactNode> = {
+    brand: <><path d="M4 7.5h16l-1.5 13h-13z"/><path d="M8 8V6a4 4 0 0 1 8 0v2M9 12v.01M15 12v.01"/></>,
+    dashboard: <><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="5" rx="1.5"/><rect x="13" y="10" width="8" height="11" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/></>,
+    pos: <><path d="M4 4h16v16H4zM8 8h8M8 12h3M8 16h2M15 12h1M15 16h1"/></>,
+    menu: <><path d="M4 5h16M4 10h16M4 15h11M4 20h8"/></>,
+    stock: <><path d="m3 7 9-4 9 4-9 4zM3 7v10l9 4 9-4V7M12 11v10"/></>,
+    history: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+    report: <><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.3 1-1.4 2.4-1.6-.6a8 8 0 0 1-1.7 1l-.3 1.7h-2.8l-.3-1.7a8 8 0 0 1-1.7-1l-1.6.6L8 16.1l1.3-1a7 7 0 0 1 0-2L8 12.1l1.4-2.4 1.6.6a8 8 0 0 1 1.7-1l.3-1.7h2.8l.3 1.7a8 8 0 0 1 1.7 1l1.6-.6 1.4 2.4-1.3 1a7 7 0 0 1 0 1.9Z"/></>,
+    logout: <><path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></>,
+    calendar: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></>,
+    bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></>,
+    person: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></>,
+    chevron: <path d="m7 10 5 5 5-5"/>, arrow: <path d="M5 12h14m-6-6 6 6-6 6"/>,
+    receipt: <><path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM8 8h8M8 12h8M8 16h4"/></>,
+    warning: <><path d="m12 3 10 18H2zM12 9v5M12 17h.01"/></>,
+    search: <><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></>,
+    plus: <path d="M12 5v14M5 12h14"/>, minus: <path d="M5 12h14"/>,
+    bag: <><path d="M4 8h16l-1 13H5zM8 8V6a4 4 0 0 1 8 0v2"/></>,
+    note: <><path d="M13 3H5v18h14V9zM13 3v6h6M8 13h8M8 17h6"/></>,
+    back: <path d="M19 12H5m6 6-6-6 6-6"/>, check: <path d="m5 12 4 4L19 6"/>,
+    print: <><path d="M6 9V3h12v6M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 14h12v7H6z"/></>,
+    user: <><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></>, lock: <><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>,
+    eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/></>,
+    cash: <><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="12" cy="12" r="3"/><path d="M6 9h.01M18 15h.01"/></>,
+    qris: <><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM19 14h2M19 18v3M14 21h2"/></>,
+    card: <><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20M6 15h5"/></>,
+    close: <path d="m6 6 12 12M18 6 6 18"/>,
+  };
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shapes[name]}</svg>;
+}
+
+function Sidebar({ page, outletName, onNavigate, onLogout, onSettings }: { page: Page; outletName: string; onNavigate: (page: Page) => void; onLogout: () => void; onSettings: () => void }) {
+  const activePage = page === 'dashboard' ? 'dashboard' : 'pos';
+  return <aside className="sidebar">
+    <a className="brand" href="#dashboard" onClick={(event) => { event.preventDefault(); onNavigate('dashboard'); }}>
+      <span className="brand-mark"><Icon name="brand" size={21} /></span><span><b>Cashier System</b><small>RUANG KASIR</small></span>
+    </a>
+    <div className="outlet"><span className="online-dot"/><span><b>{outletName}</b><small>Outlet utama</small></span></div>
+    <p className="nav-label">WORKSPACE</p>
+    <nav aria-label="Navigasi utama">{navItems.map((item) => <button key={item.id} disabled={!item.ready} title={!item.ready ? 'Belum tersedia' : undefined} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => { if (item.id === 'dashboard' || item.id === 'pos') onNavigate(item.id); }}><Icon name={item.icon} size={18}/>{item.label}</button>)}</nav>
+    <div className="side-bottom"><button className="nav-item" onClick={onSettings}><Icon name="settings"/>Pengaturan</button><button className="nav-item logout-item" onClick={onLogout}><Icon name="logout"/>Logout</button></div>
+  </aside>;
+}
+
+function Topbar({ heading, user, onNotifications }: { heading: string; user: User; onNotifications: () => void }) {
+  const now = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }).format(new Date());
+  return <header className="topbar"><div className="breadcrumb"><span>Workspace</span><i>/</i><b>{heading}</b></div><div className="top-actions"><span className="date"><Icon name="calendar" size={16}/>{now} WIB</span><button className="icon-button" aria-label="Notifikasi" onClick={onNotifications}><Icon name="bell" size={18}/></button><div className="profile-avatar"><Icon name="person" size={19}/></div><div className="user-name">{user.name}<small>Kasir</small></div><Icon name="chevron" size={15}/></div></header>;
+}
+
+function Notice({ kind, children, onClose }: { kind: 'error' | 'success'; children: ReactNode; onClose: () => void }) {
+  return <div className={`notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}<button onClick={onClose} aria-label="Tutup pesan"><Icon name="close" size={16}/></button></div>;
+}
+
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
-  const [username, setUsername] = useState(''); const [password, setPassword] = useState(''); const [show, setShow] = useState(false); const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
-  const submit = async (e: FormEvent) => { e.preventDefault(); setBusy(true); setError(''); try { const result = await api.login(username, password); onLogin(result.user); } catch (e) { setError(e instanceof Error ? e.message : 'Username atau password salah.'); } finally { setBusy(false); } };
-  return <main className="login-layout"><section className="login-brand-panel"><div className="login-logo"><span className="brand-mark">▤</span><span><b>Cashier System</b><small>POINT OF SALE</small></span></div><div className="brand-copy"><p>RUANG KERJA KASIR</p><h1>Layanan lancar.<br/>Transaksi rapi.</h1><span>Kelola pesanan, pembayaran, dan stok dari satu tempat.</span><footer><span>UNTUK RESTORAN &amp; KEDAI KOPI</span><span>01 / CASHIER SYSTEM</span></footer></div></section><section className="login-form-panel"><form onSubmit={submit}><span className="eyebrow">AKSES KASIR</span><h2>Masuk ke akun</h2><p>Gunakan akun kasir untuk memulai shift Anda.</p><label>Username<input autoComplete="username" required value={username} onChange={e => setUsername(e.target.value)} placeholder="Username" /></label><label>Password<div className="password-field"><input autoComplete="current-password" required type={show ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} placeholder="Password"/><button type="button" aria-label={show ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setShow(!show)}>{show ? '◉' : '◎'}</button></div></label>{error && <div className="notice error" role="alert">{error}</div>}<button className="primary full" disabled={busy}>{busy ? 'Memeriksa…' : 'Login　→'}</button><div className="help">Tidak bisa masuk? Minta akses kepada administrator outlet.</div></form></section></main>;
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try { const result = await api.login(username, password); onLogin(result.user); }
+    catch (cause) { setError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  };
+  return <main className="login-layout">
+    <section className="login-brand-panel"><div className="login-logo"><span className="brand-mark"><Icon name="brand" size={23}/></span><span><b>Cashier System</b><small>POINT OF SALE</small></span></div><div className="brand-copy"><p>RUANG KERJA KASIR</p><h1>Layanan lancar.<br/>Transaksi rapi.</h1><span>Kelola pesanan, pembayaran, dan stok dari satu tempat.</span><footer><span>UNTUK RESTORAN &amp; KEDAI KOPI</span><span>01 / CASHIER SYSTEM</span></footer></div></section>
+    <section className="login-form-panel"><form onSubmit={submit}><span className="eyebrow">AKSES KASIR</span><h2>Masuk ke akun</h2><p>Gunakan akun kasir untuk memulai shift Anda.</p>
+      <label>Username<div className="login-input"><Icon name="user" size={18}/><input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username"/></div></label>
+      <label>Password<div className="login-input"><Icon name="lock" size={18}/><input autoComplete="current-password" required type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password"/><button type="button" className="show-password" aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setShowPassword(!showPassword)}><Icon name="eye" size={18}/></button></div></label>
+      {error && <div className="login-error" role="alert">{error}</div>}<button className="primary full login-submit" disabled={busy}>{busy ? 'Memeriksa…' : <>Login <Icon name="arrow" size={18}/></>}</button><div className="help">Tidak bisa masuk? <span>Hubungi administrator</span></div>
+    </form></section>
+  </main>;
 }
 
-function DashboardPage({ data, outletName, onOpenPOS }: { data: Dashboard | null; outletName: string; onOpenPOS: () => void }) {
-  const cards = [{ label: 'Penjualan hari ini', value: rupiah(data?.sales_today ?? 0), foot: 'Dari transaksi lunas', icon: '▣' }, { label: 'Total transaksi', value: String(data?.paid_transactions ?? 0), foot: 'Selesai hari ini', icon: '▤' }, { label: 'Menu tersedia', value: String(data?.available_products ?? 0), foot: 'Dengan stok tersedia', icon: '◇' }, { label: 'Stok menipis', value: String(data?.low_stock_products ?? 0), foot: 'Sisa ≤ 5 porsi', icon: '△' }];
-  return <section className="page-content"><div className="page-heading"><div><h1>Dashboard</h1><p>Ringkasan operasional {outletName}.</p></div><span className="date-chip">Hari ini, {new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' }).format(new Date())}</span></div><div className="shift-banner"><div><small>RUANG KERJA KASIR</small><h2>{outletName}</h2><p>Buka kasir untuk memulai atau melanjutkan pesanan.</p></div><button className="secondary" onClick={onOpenPOS}>Buka kasir　→</button></div><div className="metric-grid">{cards.map(c => <article className="metric" key={c.label}><div className="metric-label">{c.label}<span>{c.icon}</span></div><strong>{c.value}</strong><small>{c.foot}</small></article>)}</div><div className="dashboard-lower"><section className="panel transactions"><div className="panel-heading"><div><h2>Transaksi terbaru</h2><p>Aktivitas penjualan hari ini.</p></div></div>{data?.recent_transactions.length ? <div className="table-wrap"><table><thead><tr><th>ID TRANSAKSI</th><th>JENIS PESANAN</th><th>WAKTU</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody>{data.recent_transactions.map(t => <tr key={t.number}><td>{t.number}</td><td>{t.order_type}</td><td>{t.created_at}</td><td>{rupiah(t.total)}</td><td><span className="status">{t.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada transaksi" detail="Transaksi yang selesai akan tampil di sini."/>}</section><section className="panel stock-panel"><div className="panel-heading"><div><h2>Perlu perhatian</h2><p>Menu dengan stok menipis.</p></div></div>{data?.low_stock.length ? data.low_stock.map(p => <div className="stock-row" key={p.id}><b>{p.name}</b><span>{p.stock} tersisa</span></div>) : <EmptyState title="Stok aman" detail="Peringatan stok akan tampil di sini."/>}</section></div></section>;
+function DashboardPage({ data, outletName, userName, onOpenPOS }: { data: Dashboard | null; outletName: string; userName: string; onOpenPOS: () => void }) {
+  const cards: { label: string; value: string; foot: string; icon: IconName; tone: string }[] = [
+    { label: 'Penjualan hari ini', value: rupiah(data?.sales_today ?? 0), foot: 'Dari transaksi lunas', icon: 'cash', tone: 'mint' },
+    { label: 'Total transaksi', value: String(data?.paid_transactions ?? 0), foot: 'Selesai hari ini', icon: 'receipt', tone: 'peach' },
+    { label: 'Menu tersedia', value: String(data?.available_products ?? 0), foot: 'Dengan stok tersedia', icon: 'stock', tone: 'mint' },
+    { label: 'Stok menipis', value: String(data?.low_stock_products ?? 0), foot: 'Sisa ≤ 5 porsi', icon: 'warning', tone: 'rose' },
+  ];
+  const date = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'Asia/Jakarta' }).format(new Date());
+  return <section className="page-content"><div className="page-heading"><div><h1>Dashboard</h1><p>Ringkasan operasional {outletName}.</p></div><span className="date-chip"><Icon name="calendar" size={16}/>Hari ini, {date}</span></div>
+    <section className="shift-banner"><div><small><i/>RUANG KERJA KASIR</small><h2>Selamat datang, {userName.split(' ')[0]}.</h2><p>Kelola pesanan dan ringkasan outlet Anda di sini.</p></div><button className="secondary" onClick={onOpenPOS}>Buka kasir<Icon name="arrow" size={18}/></button></section>
+    <div className="metric-grid">{cards.map((card) => <article className="metric" key={card.label}><div className="metric-label">{card.label}<span className={`metric-icon ${card.tone}`}><Icon name={card.icon} size={17}/></span></div><strong>{card.value}</strong><small>{card.foot}</small></article>)}</div>
+    <div className="dashboard-lower"><section className="panel transactions"><div className="panel-heading"><div><h2>Transaksi terbaru</h2><p>Aktivitas penjualan pada shift saat ini.</p></div><span className="recent-tag">{data?.recent_transactions.length ?? 0} transaksi terbaru</span></div>
+      {data?.recent_transactions.length ? <div className="table-wrap"><table><thead><tr><th>ID TRANSAKSI</th><th>JENIS PESANAN</th><th>WAKTU</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody>{data.recent_transactions.map((transaction) => <tr key={transaction.number}><td>{transaction.number}</td><td>{transaction.order_type === 'dine_in' ? 'Makan di tempat' : 'Bawa pulang'}</td><td>{transaction.created_at}</td><td>{rupiah(transaction.total)}</td><td><span className="status">{transaction.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada transaksi" detail="Transaksi selesai akan tampil di sini."/>}
+    </section><section className="panel stock-panel"><div className="panel-heading"><div><h2>Perlu perhatian</h2><p>Menu dengan stok menipis.</p></div></div>{data?.low_stock.length ? data.low_stock.map((product) => <div className="stock-row" key={product.id}><b>{product.name}</b><span>{product.stock} tersisa</span></div>) : <EmptyState title="Stok aman" detail="Peringatan stok akan tampil di sini."/>}</section></div>
+  </section>;
 }
 
-function PosPage({ products, categories, selectedCategory, onCategory, search, onSearch, order, draftType, draftTable, onDraftChange, onAdd, onQuantity, onOrderChange, onNote, onPayment, onSaved }: { products: Product[]; categories: { id: number; name: string }[]; selectedCategory: number | null; onCategory: (id: number | null) => void; search: string; onSearch: (v: string) => void; order: Order | null; draftType: Order['order_type']; draftTable: string; onDraftChange: (v: Partial<Pick<Order, 'order_type' | 'table_number'>>) => void; onAdd: (p: Product) => void; onQuantity: (item: Order['items'][number], qty: number) => void; onOrderChange: (v: Partial<Pick<Order, 'order_type' | 'table_number'>>) => void; onNote: (v: string) => void; onPayment: () => void; onSaved: () => void }) {
+type OrderValues = Partial<Pick<Order, 'order_type' | 'table_number'>>;
+function PosPage({ products, categories, selectedCategory, onCategory, search, onSearch, order, orderType, tableNumber, onOrderType, onTableNumber, onAdd, onQuantity, onOrderChange, onNote, onPayment, onSaved }: {
+  products: Product[]; categories: { id: number; name: string }[]; selectedCategory: number | null; onCategory: (id: number | null) => void;
+  search: string; onSearch: (value: string) => void; order: Order | null; orderType: Order['order_type']; tableNumber: string;
+  onOrderType: (type: Order['order_type']) => void; onTableNumber: (value: string) => void; onAdd: (product: Product) => void;
+  onQuantity: (item: Order['items'][number], quantity: number) => void; onOrderChange: (values: OrderValues) => void;
+  onNote: (note: string) => void; onPayment: () => void; onSaved: () => void;
+}) {
   const searchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { const shortcut = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchRef.current?.focus(); } }; window.addEventListener('keydown', shortcut); return () => window.removeEventListener('keydown', shortcut); }, []);
-  return <section className="pos-layout"><div className="catalog"><div className="page-heading"><div><h1>Kasir / Point of Sale</h1><p>Pilih menu untuk memulai atau melanjutkan pesanan.</p></div></div><label className="search-box"><span>⌕</span><input ref={searchRef} value={search} onChange={e => onSearch(e.target.value)} placeholder="Cari nama menu…"/><kbd>Ctrl K</kbd></label><div className="category-row"><button className={selectedCategory === null ? 'selected' : ''} onClick={() => onCategory(null)}>Semua menu</button>{categories.map(c => <button className={selectedCategory === c.id ? 'selected' : ''} key={c.id} onClick={() => onCategory(c.id)}>{c.name}</button>)}</div><div className="list-heading"><h2>Daftar menu</h2><span>{products.length} menu tersedia</span></div>{products.length ? <div className="product-grid">{products.map(p => <article className="product-card" key={p.id}><div className="product-image">{p.image_url && <img src={p.image_url} alt={p.name}/>}</div><small>{p.category?.name}</small><h3>{p.name}</h3><div className="product-bottom"><div><b>{rupiah(p.price)}</b><small>Stok: {p.stock}</small></div><button aria-label={`Tambah ${p.name}`} disabled={!p.is_available || p.stock < 1} onClick={() => onAdd(p)}>＋</button></div></article>)}</div> : <div className="empty-products"><h3>{search ? 'Menu tidak ditemukan' : 'Belum ada menu'}</h3><p>{search ? 'Coba kata kunci lain.' : 'Menu outlet akan muncul di sini setelah ditambahkan.'}</p></div>}</div><OrderPanel order={order} draftType={draftType} draftTable={draftTable} onDraftChange={onDraftChange} onQuantity={onQuantity} onOrderChange={onOrderChange} onNote={onNote} onPayment={onPayment} onSaved={onSaved}/></section>;
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchRef.current?.focus(); } };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, []);
+  return <section className="pos-layout"><div className="catalog"><div className="page-heading"><div><h1>Kasir / Point of Sale</h1><p>Pilih menu untuk memulai atau melanjutkan pesanan.</p></div></div>
+    <label className="search-box"><Icon name="search" size={19}/><input ref={searchRef} value={search} onChange={(event) => onSearch(event.target.value)} placeholder="Cari nama menu…"/><kbd>Ctrl K</kbd></label>
+    <div className="category-row"><button className={selectedCategory === null ? 'selected' : ''} onClick={() => onCategory(null)}>Semua menu</button>{categories.map((item) => <button className={selectedCategory === item.id ? 'selected' : ''} key={item.id} onClick={() => onCategory(item.id)}>{item.name}</button>)}</div>
+    <div className="list-heading"><h2>Daftar menu</h2><span>{products.length} menu tersedia</span></div>
+    {products.length ? <div className="product-grid">{products.map((product) => <ProductCard key={product.id} product={product} onAdd={onAdd}/>)}</div> : <EmptyState title={search ? 'Menu tidak ditemukan' : 'Belum ada menu'} detail={search ? 'Coba kata kunci lain.' : 'Menu outlet akan muncul di sini setelah ditambahkan.'}/>}
+  </div><OrderPanel order={order} orderType={orderType} tableNumber={tableNumber} onOrderType={onOrderType} onTableNumber={onTableNumber} onQuantity={onQuantity} onOrderChange={onOrderChange} onNote={onNote} onPayment={onPayment} onSaved={onSaved}/></section>;
 }
 
-function OrderPanel({ order, draftType, draftTable, onDraftChange, onQuantity, onOrderChange, onNote, onPayment, onSaved }: { order: Order | null; draftType: Order['order_type']; draftTable: string; onDraftChange: (v: Partial<Pick<Order, 'order_type' | 'table_number'>>) => void; onQuantity: (item: Order['items'][number], qty: number) => void; onOrderChange: (v: Partial<Pick<Order, 'order_type' | 'table_number'>>) => void; onNote: (v: string) => void; onPayment: () => void; onSaved: () => void }) {
-  const [note, setNote] = useState(order?.note ?? ''); const tax = order?.tax ?? 0; const subtotal = order?.subtotal ?? 0; const total = order?.total ?? 0;
-  const type = order?.order_type ?? draftType;
-  const table = order?.table_number ?? draftTable;
-  return <aside className="order-panel"><div className="order-title"><h2>♧ &nbsp;Pesanan</h2><span>{order?.number ?? 'Pesanan baru'}</span></div><div className="order-controls"><select aria-label="Jenis pesanan" value={type} onChange={e => order ? onOrderChange({ order_type: e.target.value as Order['order_type'] }) : onDraftChange({ order_type: e.target.value as Order['order_type'] })}><option value="dine_in">Makan di tempat</option><option value="takeaway">Bawa pulang</option></select>{type === 'dine_in' && <input aria-label="Nomor meja" placeholder="Nomor meja" value={table} onChange={e => onDraftChange({ table_number: e.target.value })} onBlur={() => order && onOrderChange({ table_number: table })}/>}</div><div className="order-items">{order?.items.length ? order.items.map(item => <div className="order-item" key={item.id}><div className="order-item-top"><b>{item.name}</b><b>{rupiah(item.line_total)}</b></div><div className="order-item-bottom"><span>{rupiah(item.unit_price)} / porsi</span><div className="quantity"><button aria-label={`Kurangi ${item.name}`} onClick={() => onQuantity(item, item.quantity - 1)}>−</button><span>{item.quantity}</span><button aria-label={`Tambah ${item.name}`} onClick={() => onQuantity(item, item.quantity + 1)}>＋</button></div></div></div>) : <EmptyState title="Belum ada item" detail="Pilih menu untuk menambah item."/>}</div><label className="note-input">▤ <input placeholder="Tambah catatan pesanan" value={note} onChange={e => setNote(e.target.value)} onBlur={() => onNote(note)} /></label><div className="totals"><div><span>Subtotal ({order?.items.reduce((n, i) => n + i.quantity, 0) ?? 0} item)</span><b>{rupiah(subtotal)}</b></div><div><span>Pajak (10%)</span><b>{rupiah(tax)}</b></div><hr/><div className="total"><strong>Total</strong><strong>{rupiah(total)}</strong></div><button className="primary full" disabled={!order?.items.length} onClick={onPayment}>Lanjut pembayaran　→</button><button className="outline full" disabled={!order?.items.length} onClick={onSaved}>▤ &nbsp;Simpan pesanan</button></div></aside>;
+function ProductCard({ product, onAdd }: { product: Product; onAdd: (product: Product) => void }) {
+  return <article className="product-card"><div className="product-image">{product.image_url ? <img src={product.image_url} alt={product.name} loading="lazy"/> : <span className="product-image-empty"><Icon name="menu" size={24}/></span>}</div><div className="product-info"><small>{product.category?.name ?? 'Menu'}</small><h3>{product.name}</h3><div className="product-bottom"><div><b>{rupiah(product.price)}</b><small>Stok: {product.stock}</small></div><button aria-label={`Tambah ${product.name}`} disabled={!product.is_available || product.stock < 1} onClick={() => onAdd(product)}><Icon name="plus" size={19}/></button></div></div></article>;
 }
 
-function PaymentPage({ order, method, setMethod, received, setReceived, onBack, onConfirm }: { order: Order; method: string; setMethod: (v: string) => void; received: string; setReceived: (v: string) => void; onBack: () => void; onConfirm: () => void }) {
-  const cash = method === 'cash'; const amount = Number(received || 0); const change = Math.max(0, amount - order.total);
-  return <section className="page-content"><button className="back-button" onClick={onBack}>← &nbsp;Kembali ke pesanan</button><div className="page-heading"><div><h1>Pembayaran</h1><p>Periksa ringkasan pesanan, lalu pilih metode pembayaran.</p></div></div><div className="step-row"><span>01 &nbsp;Pesanan</span><b>02 &nbsp;Pembayaran</b><span>03 &nbsp;Selesai</span></div><div className="payment-layout"><section className="panel payment-form"><h2>Metode pembayaran</h2><p>Pilih cara pelanggan akan membayar.</p><div className="method-grid">{[['cash','Tunai'],['qris','QRIS'],['debit','Kartu debit']].map(([id,label]) => <button className={method === id ? 'chosen' : ''} key={id} onClick={() => setMethod(id)}>{id === 'cash' ? '▣' : id === 'qris' ? '▦' : '▰'}<b>{label}</b></button>)}</div>{cash && <><label className="received-label">Uang diterima<div className="money-field"><span>Rp</span><input inputMode="numeric" value={received} onChange={e => setReceived(e.target.value.replace(/\D/g, ''))}/></div></label><div className="quick-amounts">{[order.total, 50000, 100000].map(v => <button key={v} onClick={() => setReceived(String(v))}>{rupiah(v)}</button>)}</div><div className="change-box"><div><b>Kembalian</b><small>Serahkan setelah pembayaran dikonfirmasi.</small></div><strong>{rupiah(change)}</strong></div></>}<button className="primary full confirm-payment" disabled={cash && amount < order.total} onClick={onConfirm}>✓ &nbsp;Konfirmasi pembayaran</button></section><section className="panel bill-summary"><h2>▤ &nbsp;Ringkasan tagihan</h2><div className="bill-row"><span>Nomor pesanan</span><b>{order.number}</b></div><div className="bill-row"><span>Jenis pesanan</span><b>{order.order_type === 'dine_in' ? `Makan di tempat · Meja ${order.table_number ?? '—'}` : 'Bawa pulang'}</b></div>{order.items.map(i => <div className="bill-row" key={i.id}><span>{i.quantity} × {i.name}</span><b>{rupiah(i.line_total)}</b></div>)}<hr/><div className="bill-row"><span>Subtotal</span><b>{rupiah(order.subtotal)}</b></div><div className="bill-row"><span>Pajak (10%)</span><b>{rupiah(order.tax)}</b></div><div className="bill-total"><strong>Total tagihan</strong><strong>{rupiah(order.total)}</strong></div></section></div></section>;
+function OrderPanel({ order, orderType, tableNumber, onOrderType, onTableNumber, onQuantity, onOrderChange, onNote, onPayment, onSaved }: {
+  order: Order | null; orderType: Order['order_type']; tableNumber: string; onOrderType: (type: Order['order_type']) => void; onTableNumber: (value: string) => void;
+  onQuantity: (item: Order['items'][number], quantity: number) => void; onOrderChange: (values: OrderValues) => void;
+  onNote: (note: string) => void; onPayment: () => void; onSaved: () => void;
+}) {
+  const [note, setNote] = useState(order?.note ?? '');
+  useEffect(() => setNote(order?.note ?? ''), [order?.id, order?.note]);
+  const type = order?.order_type ?? orderType;
+  const table = order?.table_number ?? tableNumber;
+  const quantity = order?.items.reduce((total, item) => total + item.quantity, 0) ?? 0;
+  return <aside className="order-panel"><div className="order-title"><h2><Icon name="bag" size={20}/>Pesanan</h2><span>{order?.number ?? 'Pesanan baru'}</span></div>
+    <div className="order-controls"><select aria-label="Jenis pesanan" value={type} onChange={(event) => order ? onOrderChange({ order_type: event.target.value as Order['order_type'] }) : onOrderType(event.target.value as Order['order_type'])}><option value="dine_in">Makan di tempat</option><option value="takeaway">Bawa pulang</option></select>{type === 'dine_in' && <input aria-label="Nomor meja" placeholder="Meja" value={table} onChange={(event) => onTableNumber(event.target.value)} onBlur={() => order && onOrderChange({ table_number: table })}/>}</div>
+    <div className="order-items">{order?.items.length ? order.items.map((item) => <div className="order-item" key={item.id}><div className="order-item-top"><b>{item.name}</b><b>{rupiah(item.line_total)}</b></div><div className="order-item-bottom"><span>{rupiah(item.unit_price)} / porsi</span><div className="quantity"><button aria-label={`Kurangi ${item.name}`} onClick={() => onQuantity(item, item.quantity - 1)}><Icon name="minus" size={13}/></button><span>{item.quantity}</span><button aria-label={`Tambah ${item.name}`} onClick={() => onQuantity(item, item.quantity + 1)}><Icon name="plus" size={13}/></button></div></div></div>) : <EmptyState title="Belum ada item" detail="Pilih menu untuk menambah item."/>}</div>
+    <label className="note-input"><Icon name="note" size={16}/><input placeholder="Tambah catatan pesanan" value={note} onChange={(event) => setNote(event.target.value)} onBlur={() => onNote(note)}/></label>
+    <div className="totals"><div><span>Subtotal ({quantity} item)</span><b>{rupiah(order?.subtotal ?? 0)}</b></div><div><span>Pajak (10%)</span><b>{rupiah(order?.tax ?? 0)}</b></div><hr/><div className="total"><strong>Total</strong><strong>{rupiah(order?.total ?? 0)}</strong></div><button className="primary full" disabled={!order?.items.length} onClick={onPayment}>Lanjut pembayaran<Icon name="arrow" size={17}/></button><button className="outline full" disabled={!order?.items.length} onClick={onSaved}><Icon name="receipt" size={16}/>Simpan pesanan</button></div>
+  </aside>;
 }
 
-function SuccessPage({ order, change, received, onNew }: { order: Order; change: number; received: number; onNew: () => void }) {
-  return <section className="page-content"><div className="page-heading"><div><h1>Transaksi selesai</h1><p>Pembayaran sudah diterima. Periksa rincian sebelum menyerahkan struk.</p></div></div><div className="success-layout"><section className="panel success-card"><div className="success-check">✓</div><h2>Pembayaran berhasil</h2><p>Pesanan {order.number} telah dibayar.</p><div className="change-box"><b>Kembalian</b><strong>{rupiah(change)}</strong></div><button className="primary full" onClick={onNew}>→ &nbsp;Pesanan baru</button><button className="outline full" onClick={() => window.print()}>▤ &nbsp;Cetak struk</button></section><section className="panel receipt"><div className="receipt-head"><h2>{order.items[0]?.name ? 'Rincian transaksi' : 'Struk pembayaran'}</h2><small>{order.number}</small></div>{order.items.map(i => <div className="bill-row" key={i.id}><span>{i.quantity} × {i.name}</span><b>{rupiah(i.line_total)}</b></div>)}<hr/><div className="bill-row"><span>Subtotal</span><b>{rupiah(order.subtotal)}</b></div><div className="bill-row"><span>Pajak (10%)</span><b>{rupiah(order.tax)}</b></div><div className="bill-row bill-total"><strong>Total dibayar</strong><strong>{rupiah(order.total)}</strong></div><div className="bill-row"><span>Uang diterima</span><b>{rupiah(received)}</b></div><div className="bill-row"><span>Kembalian</span><b>{rupiah(change)}</b></div></section></div></section>;
+function PaymentPage({ order, method, onMethod, received, onReceived, onBack, onConfirm }: { order: Order; method: string; onMethod: (method: string) => void; received: string; onReceived: (value: string) => void; onBack: () => void; onConfirm: () => void }) {
+  const amount = Number(received || 0);
+  const change = Math.max(0, amount - order.total);
+  const methods: { id: string; label: string; icon: IconName }[] = [{ id: 'cash', label: 'Tunai', icon: 'cash' }, { id: 'qris', label: 'QRIS', icon: 'qris' }, { id: 'debit', label: 'Kartu debit', icon: 'card' }];
+  return <section className="page-content checkout-content"><button className="back-button" onClick={onBack}><Icon name="back" size={16}/>Kembali ke pesanan</button><div className="page-heading"><div><h1>Pembayaran</h1><p>Periksa ringkasan pesanan, lalu pilih metode pembayaran.</p></div></div>
+    <div className="step-row"><span>01&nbsp; Pesanan</span><b>02&nbsp; Pembayaran</b><span>03&nbsp; Selesai</span></div><div className="payment-layout"><section className="panel payment-form"><h2>Metode pembayaran</h2><p>Pilih cara pelanggan akan membayar.</p><div className="method-grid">{methods.map((item) => <button className={method === item.id ? 'chosen' : ''} key={item.id} onClick={() => onMethod(item.id)}><Icon name={item.icon} size={20}/><b>{item.label}</b></button>)}</div>
+      {method === 'cash' && <><label className="received-label">Uang diterima<div className="money-field"><span>Rp</span><input inputMode="numeric" value={received} onChange={(event) => onReceived(event.target.value.replace(/\D/g, ''))}/></div></label><div className="quick-amounts">{[order.total, 50000, 100000].map((value) => <button key={value} onClick={() => onReceived(String(value))}>{rupiah(value)}</button>)}</div><div className="change-box"><div><b>Kembalian</b><small>Uang diterima dikurangi total</small></div><strong>{rupiah(change)}</strong></div></>}
+      <button className="primary full confirm-payment" disabled={method === 'cash' && amount < order.total} onClick={onConfirm}>Konfirmasi pembayaran<Icon name="arrow" size={17}/></button>
+    </section><BillSummary order={order}/></div>
+  </section>;
 }
 
-function EmptyState({ title, detail }: { title: string; detail: string }) { return <div className="empty-state"><span aria-hidden="true">▢</span><b>{title}</b><p>{detail}</p></div>; }
+function BillSummary({ order }: { order: Order }) {
+  return <aside className="panel bill-summary"><h2>Ringkasan pesanan</h2><div className="bill-items">{order.items.map((item) => <div className="bill-item" key={item.id}><span>{item.quantity} × {item.name}</span><b>{rupiah(item.line_total)}</b></div>)}</div><div className="bill-row"><span>Subtotal</span><b>{rupiah(order.subtotal)}</b></div><div className="bill-row"><span>Pajak (10%)</span><b>{rupiah(order.tax)}</b></div><hr/><div className="bill-total"><span>Total pembayaran</span><strong>{rupiah(order.total)}</strong></div><span className="bill-number">{order.number}</span></aside>;
+}
+
+function SuccessPage({ order, change, onNew }: { order: Order; change: number; onNew: () => void }) {
+  return <section className="page-content checkout-content"><div className="page-heading"><div><h1>Transaksi selesai</h1><p>Pembayaran sudah diterima. Periksa rincian sebelum menyerahkan struk.</p></div></div><div className="success-layout"><section className="panel success-card"><span className="success-check"><Icon name="check" size={26}/></span><h2>Pembayaran berhasil</h2><p>Transaksi {order.number} telah selesai.</p><div className="change-box"><div><b>Kembalian</b><small>Serahkan kepada pelanggan</small></div><strong>{rupiah(change)}</strong></div><button className="primary full" onClick={() => window.print()}><Icon name="print" size={17}/>Cetak struk</button><button className="outline full" onClick={onNew}>Buat pesanan baru<Icon name="arrow" size={17}/></button></section>
+      <section className="panel receipt"><div className="receipt-head"><span className="brand-mark"><Icon name="brand" size={20}/></span><h2>Struk pembayaran</h2><small>{order.number}</small></div>{order.items.map((item) => <div className="receipt-row" key={item.id}><div><b>{item.name}</b><small>{item.quantity} × {rupiah(item.unit_price)}</small></div><strong>{rupiah(item.line_total)}</strong></div>)}<hr/><div className="bill-row"><span>Subtotal</span><b>{rupiah(order.subtotal)}</b></div><div className="bill-row"><span>Pajak (10%)</span><b>{rupiah(order.tax)}</b></div><div className="bill-total"><span>Total</span><strong>{rupiah(order.total)}</strong></div></section></div></section>;
+}
+
+function EmptyState({ title, detail }: { title: string; detail: string }) {
+  return <div className="empty-state"><span><Icon name="receipt" size={21}/></span><b>{title}</b><p>{detail}</p></div>;
+}
+
+function errorMessage(cause: unknown) {
+  return cause instanceof Error ? cause.message : 'Terjadi kesalahan. Coba lagi.';
+}
