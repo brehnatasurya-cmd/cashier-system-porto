@@ -1,0 +1,17 @@
+<?php
+
+use Monolog\Handler\NullHandler;
+use Monolog\Handler\StreamHandler;
+use Monolog\Handler\SyslogUdpHandler;
+use Monolog\Processor\PsrLogMessageProcessor;
+
+return [
+    'default' => env('LOG_CHANNEL', 'stack'), 'deprecations' => ['channel' => env('LOG_DEPRECATIONS_CHANNEL', 'null'), 'trace' => false],
+    'channels' => [
+        'stack' => ['driver' => 'stack', 'channels' => explode(',', (string) env('LOG_STACK', 'single')), 'ignore_exceptions' => false],
+        'single' => ['driver' => 'single', 'path' => storage_path('logs/laravel.log'), 'level' => env('LOG_LEVEL', 'debug'), 'replace_placeholders' => true],
+        'stderr' => ['driver' => 'monolog', 'handler' => StreamHandler::class, 'handler_with' => ['stream' => 'php://stderr'], 'level' => env('LOG_LEVEL', 'debug'), 'processors' => [PsrLogMessageProcessor::class]],
+        'syslog' => ['driver' => 'monolog', 'handler' => SyslogUdpHandler::class, 'handler_with' => ['host' => env('LOG_SYSLOG_HOST', '127.0.0.1'), 'port' => env('LOG_SYSLOG_PORT', 514), 'connectionString' => 'tls://'.env('LOG_SYSLOG_HOST', '127.0.0.1').':'.env('LOG_SYSLOG_PORT', 6514)], 'level' => env('LOG_LEVEL', 'debug'), 'processors' => [PsrLogMessageProcessor::class]],
+        'null' => ['driver' => 'monolog', 'handler' => NullHandler::class],
+    ],
+];
