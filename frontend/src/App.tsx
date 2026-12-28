@@ -233,7 +233,7 @@ function DashboardPage({ data, outletName, userName, onOpenPOS }: { data: Dashbo
 }
 
 function emptyProductDraft(): ProductInput {
-  return { name: '', category_id: null, price: 0, stock: 0, low_stock_threshold: 5, image_url: null, is_available: true };
+  return { name: '', category_id: null, price: 0, stock: 0, low_stock_threshold: 5, image: null, remove_image: false, is_available: true };
 }
 
 function MenuManagementPage({ products, categories, onCreate, onUpdate, onDeactivate, onCreateCategory }: {
@@ -249,19 +249,29 @@ function MenuManagementPage({ products, categories, onCreate, onUpdate, onDeacti
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
+  const imageInput = useRef<HTMLInputElement>(null);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
   const visibleProducts = products.filter((product) => product.name.toLocaleLowerCase('id').includes(query.trim().toLocaleLowerCase('id')));
 
-  const startCreate = () => { setEditing(null); setDraft(emptyProductDraft()); setFormError(''); };
+  useEffect(() => {
+    if (!draft.image) { setImagePreview(null); return; }
+    const preview = URL.createObjectURL(draft.image);
+    setImagePreview(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [draft.image]);
+
+  const startCreate = () => { setEditing(null); setDraft(emptyProductDraft()); setFormError(''); if (imageInput.current) imageInput.current.value = ''; };
   const startEdit = (product: Product) => {
     setEditing(product);
-    setDraft({ name: product.name, category_id: product.category_id, price: product.price, stock: product.stock, low_stock_threshold: product.low_stock_threshold, image_url: product.image_url, is_available: product.is_available });
+    setDraft({ name: product.name, category_id: product.category_id, price: product.price, stock: product.stock, low_stock_threshold: product.low_stock_threshold, image: null, remove_image: false, is_available: product.is_available });
     setFormError('');
+    if (imageInput.current) imageInput.current.value = '';
     document.getElementById('menu-form-heading')?.scrollIntoView({ block: 'start' });
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setFormError('');
     try {
-      const values = { ...draft, name: draft.name.trim(), image_url: draft.image_url?.trim() || null };
+      const values = { ...draft, name: draft.name.trim() };
       if (editing) await onUpdate(editing.id, values);
       else await onCreate(values);
       startCreate();
@@ -294,7 +304,12 @@ function MenuManagementPage({ products, categories, onCreate, onUpdate, onDeacti
           <label className="menu-field">Harga (rupiah)<input required type="number" min="0" max="9007199254740991" step="1" value={draft.price} onChange={(event) => setDraft({ ...draft, price: Number(event.target.value) })} /></label>
           <label className="menu-field">Stok awal<input required type="number" min="0" max="4294967295" step="1" value={draft.stock} onChange={(event) => setDraft({ ...draft, stock: Number(event.target.value) })} /></label>
           <label className="menu-field">Batas stok menipis<input required type="number" min="0" max="4294967295" step="1" value={draft.low_stock_threshold} onChange={(event) => setDraft({ ...draft, low_stock_threshold: Number(event.target.value) })} /></label>
-          <label className="menu-field menu-field-wide">URL foto menu <span className="field-hint">Opsional, gunakan tautan gambar http atau https.</span><input type="url" value={draft.image_url ?? ''} onChange={(event) => setDraft({ ...draft, image_url: event.target.value || null })} placeholder="https://..." /></label>
+          <div className="menu-field menu-field-wide">
+            <label htmlFor="product-image">Foto menu <span className="field-hint">JPG, PNG, atau WebP · maksimal 5 MB.</span></label>
+            <input ref={imageInput} id="product-image" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setDraft({ ...draft, image: event.target.files?.[0] ?? null, remove_image: false })} />
+            {draft.remove_image && <div className="image-upload-note" role="status">Foto saat ini akan dihapus saat disimpan.<button type="button" className="outline" onClick={() => setDraft({ ...draft, remove_image: false })}>Batalkan</button></div>}
+            {!draft.remove_image && (imagePreview || editing?.image_url) && <div className="image-upload-preview"><img src={imagePreview ?? editing?.image_url ?? ''} alt={draft.image ? 'Pratinjau foto menu baru' : `Foto ${editing?.name ?? 'menu'}`} /><span>{draft.image ? draft.image.name : 'Foto saat ini'}</span><button type="button" className="outline" onClick={() => { if (draft.image) { setDraft({ ...draft, image: null }); if (imageInput.current) imageInput.current.value = ''; } else setDraft({ ...draft, remove_image: true }); }}>{draft.image ? 'Batalkan pilihan' : 'Hapus foto'}</button></div>}
+          </div>
           <label className="menu-availability"><input type="checkbox" checked={draft.is_available} onChange={(event) => setDraft({ ...draft, is_available: event.target.checked })} />Tampilkan menu di kasir</label>
           <button className="primary menu-save" disabled={busy}>{busy ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Tambahkan menu'}</button>
         </form>

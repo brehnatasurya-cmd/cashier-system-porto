@@ -15,7 +15,7 @@ Belum ada akun, outlet, kategori, produk, atau transaksi bawaan. Data pertama ha
 1. Salin `.env.example` ke `.env` di root, lalu atur `POSTGRES_PASSWORD`.
 2. Salin `backend/.env.example` ke `backend/.env`, samakan `DB_PASSWORD`, dan isi `APP_KEY` melalui perintah Laravel.
 3. Jalankan PostgreSQL dengan `docker compose up -d postgres` atau gunakan server PostgreSQL yang sudah tersedia.
-4. Pada `backend/`, jalankan `composer install`, `php artisan key:generate`, `php artisan migrate`, lalu `php artisan cashier:user` untuk membuat outlet dan akun administrator Anda sendiri. Perintah ini meminta password secara tersembunyi.
+4. Pada `backend/`, jalankan `composer install`, `php artisan key:generate`, `php artisan migrate`, dan `php artisan storage:link`, lalu `php artisan cashier:user` untuk membuat outlet dan akun administrator Anda sendiri. Perintah ini meminta password secara tersembunyi. `storage:link` diperlukan agar foto menu yang diunggah dapat ditampilkan.
 5. Pada `frontend/`, jalankan `npm install` dan `npm run dev`.
 
 Migrasi hanya membuat skema; tidak ada seeder data dummy. Login aplikasi menggunakan sesi Sanctum dan cookie CSRF untuk SPA pihak pertama.

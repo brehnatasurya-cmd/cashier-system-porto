@@ -7,6 +7,9 @@ frontend/dist/
 backend/storage/*.key
 backend/storage/logs/*
 !backend/storage/logs/.gitkeep
+backend/public/storage
+backend/storage/app/public/*
+!backend/storage/app/public/.gitkeep
 backend/bootstrap/cache/*.php
 .idea/
 .vscode/
