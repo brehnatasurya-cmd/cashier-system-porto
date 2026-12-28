@@ -20,6 +20,16 @@ Belum ada akun, outlet, kategori, produk, atau transaksi bawaan. Data pertama ha
 
 Migrasi hanya membuat skema; tidak ada seeder data dummy. Login aplikasi menggunakan sesi Sanctum dan cookie CSRF untuk SPA pihak pertama.
 
+## Skema database
+
+- `outlets` menyimpan pengaturan outlet dan tarif pajak.
+- `users` menyimpan akun admin/kasir, terikat ke satu outlet.
+- `categories` dan `products` menyimpan katalog per outlet. Database menolak produk yang memakai kategori milik outlet lain.
+- `orders`, `order_items`, dan `payments` menyimpan transaksi. Harga item disimpan sebagai snapshot rupiah agar perubahan harga produk tidak mengubah transaksi lama.
+- `sessions`, `cache`, dan tabel token mendukung Laravel/Sanctum.
+
+Migrasi `2026_12_24_000001_harden_cashier_schema` menambahkan batasan database untuk tipe status/metode pembayaran, jumlah transaksi, dan satu baris produk per pesanan. Untuk database yang sudah berjalan, jalankan `php artisan migrate`; migrasi ini tidak menghapus tabel atau transaksi.
+
 ## API utama
 
 - `POST /api/login`, `POST /api/logout`, `GET /api/me`

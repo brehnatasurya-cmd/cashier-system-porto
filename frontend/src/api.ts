@@ -1,6 +1,7 @@
 export type User = { id: number; name: string; role: string; outlet: { id: number; name: string } };
 export type Category = { id: number; name: string };
-export type Product = { id: number; category_id: number | null; category?: Category; name: string; price: number; stock: number; image_url: string | null; is_available: boolean };
+export type Product = { id: number; category_id: number | null; category?: Category; name: string; price: number; stock: number; low_stock_threshold: number; image_url: string | null; is_available: boolean };
+export type ProductInput = { name: string; category_id: number | null; price: number; stock: number; low_stock_threshold: number; image_url: string | null; is_available: boolean };
 export type OrderItem = { id: number; product_id: number; name: string; quantity: number; unit_price: number; line_total: number };
 export type Order = { id: number; number: string; status: 'open' | 'paid'; order_type: 'dine_in' | 'takeaway'; table_number: string | null; note: string | null; items: OrderItem[]; subtotal: number; tax: number; total: number };
 export type Dashboard = { sales_today: number; paid_transactions: number; available_products: number; low_stock_products: number; recent_transactions: Array<{ number: string; order_type: string; created_at: string; total: number; status: string }>; low_stock: Array<Pick<Product, 'id' | 'name' | 'stock'>> };
@@ -34,7 +35,11 @@ export const api = {
   me: () => request<{ user: User }>('/me'),
   logout: () => request<void>('/logout', { method: 'POST' }),
   dashboard: () => request<{ data: Dashboard }>('/dashboard'),
-  products: (query = '') => request<{ data: Product[]; categories: Category[] }>(`/products${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+  products: (query = '', manage = false) => request<{ data: Product[]; categories: Category[] }>(`/products?${new URLSearchParams({ ...(query ? { q: query } : {}), ...(manage ? { manage: '1' } : {}) })}`),
+  createProduct: (values: ProductInput) => request<{ data: Product }>('/products', { method: 'POST', body: JSON.stringify(values) }),
+  updateProduct: (id: number, values: ProductInput) => request<{ data: Product }>(`/products/${id}`, { method: 'PATCH', body: JSON.stringify(values) }),
+  deactivateProduct: (id: number) => request<{ data: Product }>(`/products/${id}`, { method: 'DELETE' }),
+  createCategory: (name: string) => request<{ data: Category }>('/categories', { method: 'POST', body: JSON.stringify({ name }) }),
   createOrder: (order_type: Order['order_type'], table_number: string | null) => request<{ data: Order }>('/orders', { method: 'POST', body: JSON.stringify({ order_type, table_number }) }),
   updateOrder: (id: number, values: Partial<Pick<Order, 'order_type' | 'table_number' | 'note'>>) => request<{ data: Order }>(`/orders/${id}`, { method: 'PATCH', body: JSON.stringify(values) }),
   addItem: (id: number, product_id: number) => request<{ data: Order }>(`/orders/${id}/items`, { method: 'POST', body: JSON.stringify({ product_id }) }),

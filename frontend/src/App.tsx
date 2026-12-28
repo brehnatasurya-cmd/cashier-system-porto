@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { api, type Dashboard, type Order, type Product, rupiah, type User } from './api';
+import { api, type Category, type Dashboard, type Order, type Product, type ProductInput, rupiah, type User } from './api';
 
-type Page = 'dashboard' | 'pos' | 'payment' | 'success';
+type Page = 'dashboard' | 'pos' | 'menu' | 'payment' | 'success';
 type IconName = 'brand' | 'dashboard' | 'pos' | 'menu' | 'stock' | 'history' | 'report' | 'settings' | 'logout' | 'calendar' | 'bell' | 'person' | 'chevron' | 'arrow' | 'receipt' | 'warning' | 'search' | 'plus' | 'minus' | 'bag' | 'note' | 'back' | 'check' | 'print' | 'user' | 'lock' | 'eye' | 'cash' | 'qris' | 'card' | 'close';
 
 const navItems: { id: Page | 'menu-admin' | 'stock-admin' | 'history-admin' | 'report-admin'; label: string; icon: IconName; ready: boolean }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dashboard', ready: true },
   { id: 'pos', label: 'Kasir / POS', icon: 'pos', ready: true },
-  { id: 'menu-admin', label: 'Manajemen Menu', icon: 'menu', ready: false },
+  { id: 'menu', label: 'Manajemen Menu', icon: 'menu', ready: true },
   { id: 'stock-admin', label: 'Manajemen Stok', icon: 'stock', ready: false },
   { id: 'history-admin', label: 'Riwayat Transaksi', icon: 'history', ready: false },
   { id: 'report-admin', label: 'Laporan Penjualan', icon: 'report', ready: false },
@@ -36,8 +36,8 @@ export default function App() {
     const result = await api.dashboard();
     setDashboard(result.data);
   }, []);
-  const loadProducts = useCallback(async () => {
-    const result = await api.products(search);
+  const loadProducts = useCallback(async (manage = false) => {
+    const result = await api.products(manage ? '' : search, manage);
     setProducts(result.data);
     setCategories(result.categories);
   }, [search]);
@@ -50,7 +50,7 @@ export default function App() {
   }, [loadDashboard]);
 
   useEffect(() => {
-    if (user && page === 'pos') loadProducts().catch((cause: unknown) => setError(errorMessage(cause)));
+    if (user && (page === 'pos' || page === 'menu')) loadProducts(page === 'menu').catch((cause: unknown) => setError(errorMessage(cause)));
   }, [user, page, loadProducts]);
 
   const run = async (action: () => Promise<void>) => {
@@ -108,7 +108,7 @@ export default function App() {
     setPage('dashboard');
   });
 
-  const heading = page === 'pos' ? 'Kasir / POS' : page === 'payment' ? 'Pembayaran' : page === 'success' ? 'Transaksi selesai' : 'Dashboard';
+  const heading = page === 'pos' ? 'Kasir / POS' : page === 'menu' ? 'Manajemen Menu' : page === 'payment' ? 'Pembayaran' : page === 'success' ? 'Transaksi selesai' : 'Dashboard';
   return <div className="app-shell">
     <Sidebar page={page} outletName={user.outlet.name} onNavigate={setPage} onLogout={signOut} onSettings={() => setError('Pengaturan belum tersedia.')} />
     <main className="workspace">
@@ -116,6 +116,13 @@ export default function App() {
       {error && <Notice kind="error" onClose={() => setError('')}>{error}</Notice>}
       {notice && <Notice kind="success" onClose={() => setNotice('')}>{notice}</Notice>}
       {page === 'dashboard' && <DashboardPage data={dashboard} outletName={user.outlet.name} userName={user.name} onOpenPOS={() => setPage('pos')} />}
+      {page === 'menu' && <MenuManagementPage
+        products={products} categories={categories}
+        onCreate={async (values) => { await api.createProduct(values); await loadProducts(true); setNotice('Menu berhasil ditambahkan.'); }}
+        onUpdate={async (id, values) => { await api.updateProduct(id, values); await loadProducts(true); setNotice('Perubahan menu tersimpan.'); }}
+        onDeactivate={async (id) => { await api.deactivateProduct(id); await loadProducts(true); setNotice('Menu dinonaktifkan dan tidak tampil di kasir.'); }}
+        onCreateCategory={async (name) => { await api.createCategory(name); await loadProducts(true); setNotice('Kategori berhasil ditambahkan.'); }}
+      />}
       {page === 'pos' && <PosPage
         products={filteredProducts} categories={categories} selectedCategory={category} onCategory={setCategory}
         search={search} onSearch={setSearch} order={order} orderType={orderType} tableNumber={tableNumber}
@@ -165,14 +172,14 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
 }
 
 function Sidebar({ page, outletName, onNavigate, onLogout, onSettings }: { page: Page; outletName: string; onNavigate: (page: Page) => void; onLogout: () => void; onSettings: () => void }) {
-  const activePage = page === 'dashboard' ? 'dashboard' : 'pos';
+  const activePage = page === 'payment' || page === 'success' ? 'pos' : page;
   return <aside className="sidebar">
     <a className="brand" href="#dashboard" onClick={(event) => { event.preventDefault(); onNavigate('dashboard'); }}>
       <span className="brand-mark"><Icon name="brand" size={21} /></span><span><b>Cashier System</b><small>RUANG KASIR</small></span>
     </a>
     <div className="outlet"><span className="online-dot"/><span><b>{outletName}</b><small>Outlet utama</small></span></div>
     <p className="nav-label">WORKSPACE</p>
-    <nav aria-label="Navigasi utama">{navItems.map((item) => <button key={item.id} disabled={!item.ready} title={!item.ready ? 'Belum tersedia' : undefined} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => { if (item.id === 'dashboard' || item.id === 'pos') onNavigate(item.id); }}><Icon name={item.icon} size={18}/>{item.label}</button>)}</nav>
+    <nav aria-label="Navigasi utama">{navItems.map((item) => <button key={item.id} disabled={!item.ready} title={!item.ready ? 'Belum tersedia' : undefined} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => { if (item.id === 'dashboard' || item.id === 'pos' || item.id === 'menu') onNavigate(item.id); }}><Icon name={item.icon} size={18}/>{item.label}</button>)}</nav>
     <div className="side-bottom"><button className="nav-item" onClick={onSettings}><Icon name="settings"/>Pengaturan</button><button className="nav-item logout-item" onClick={onLogout}><Icon name="logout"/>Logout</button></div>
   </aside>;
 }
@@ -222,6 +229,82 @@ function DashboardPage({ data, outletName, userName, onOpenPOS }: { data: Dashbo
     <div className="dashboard-lower"><section className="panel transactions"><div className="panel-heading"><div><h2>Transaksi terbaru</h2><p>Aktivitas penjualan pada shift saat ini.</p></div><span className="recent-tag">{data?.recent_transactions.length ?? 0} transaksi terbaru</span></div>
       {data?.recent_transactions.length ? <div className="table-wrap"><table><thead><tr><th>ID TRANSAKSI</th><th>JENIS PESANAN</th><th>WAKTU</th><th>TOTAL</th><th>STATUS</th></tr></thead><tbody>{data.recent_transactions.map((transaction) => <tr key={transaction.number}><td>{transaction.number}</td><td>{transaction.order_type === 'dine_in' ? 'Makan di tempat' : 'Bawa pulang'}</td><td>{transaction.created_at}</td><td>{rupiah(transaction.total)}</td><td><span className="status">{transaction.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="Belum ada transaksi" detail="Transaksi selesai akan tampil di sini."/>}
     </section><section className="panel stock-panel"><div className="panel-heading"><div><h2>Perlu perhatian</h2><p>Menu dengan stok menipis.</p></div></div>{data?.low_stock.length ? data.low_stock.map((product) => <div className="stock-row" key={product.id}><b>{product.name}</b><span>{product.stock} tersisa</span></div>) : <EmptyState title="Stok aman" detail="Peringatan stok akan tampil di sini."/>}</section></div>
+  </section>;
+}
+
+function emptyProductDraft(): ProductInput {
+  return { name: '', category_id: null, price: 0, stock: 0, low_stock_threshold: 5, image_url: null, is_available: true };
+}
+
+function MenuManagementPage({ products, categories, onCreate, onUpdate, onDeactivate, onCreateCategory }: {
+  products: Product[]; categories: Category[];
+  onCreate: (values: ProductInput) => Promise<void>;
+  onUpdate: (id: number, values: ProductInput) => Promise<void>;
+  onDeactivate: (id: number) => Promise<void>;
+  onCreateCategory: (name: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [draft, setDraft] = useState<ProductInput>(emptyProductDraft());
+  const [categoryName, setCategoryName] = useState('');
+  const [query, setQuery] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState('');
+  const visibleProducts = products.filter((product) => product.name.toLocaleLowerCase('id').includes(query.trim().toLocaleLowerCase('id')));
+
+  const startCreate = () => { setEditing(null); setDraft(emptyProductDraft()); setFormError(''); };
+  const startEdit = (product: Product) => {
+    setEditing(product);
+    setDraft({ name: product.name, category_id: product.category_id, price: product.price, stock: product.stock, low_stock_threshold: product.low_stock_threshold, image_url: product.image_url, is_available: product.is_available });
+    setFormError('');
+    document.getElementById('menu-form-heading')?.scrollIntoView({ block: 'start' });
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setFormError('');
+    try {
+      const values = { ...draft, name: draft.name.trim(), image_url: draft.image_url?.trim() || null };
+      if (editing) await onUpdate(editing.id, values);
+      else await onCreate(values);
+      startCreate();
+    } catch (cause) { setFormError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  };
+  const addCategory = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setFormError('');
+    try { await onCreateCategory(categoryName.trim()); setCategoryName(''); }
+    catch (cause) { setFormError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  };
+  const deactivate = async (product: Product) => {
+    if (!window.confirm(`Nonaktifkan “${product.name}”? Produk ini tetap tersimpan di transaksi lama.`)) return;
+    setBusy(true); setFormError('');
+    try { await onDeactivate(product.id); }
+    catch (cause) { setFormError(errorMessage(cause)); }
+    finally { setBusy(false); }
+  };
+
+  return <section className="page-content menu-page">
+    <div className="page-heading"><div><h1>Manajemen Menu</h1><p>Tambahkan menu dan atur harga, kategori, serta stok dari halaman ini.</p></div><button className="primary menu-add-button" onClick={startCreate}><Icon name="plus" size={17}/>Menu baru</button></div>
+    {formError && <div className="menu-form-error" role="alert">{formError}</div>}
+    <div className="menu-admin-layout">
+      <section className="panel menu-editor">
+        <div className="panel-heading"><div><h2 id="menu-form-heading">{editing ? 'Ubah menu' : 'Tambah menu'}</h2><p>{editing ? 'Perbarui informasi menu outlet.' : 'Isi informasi menu untuk ditampilkan di kasir.'}</p></div>{editing && <button className="outline menu-cancel" type="button" onClick={startCreate}>Batal edit</button>}</div>
+        <form className="menu-form" onSubmit={submit}>
+          <label className="menu-field menu-field-wide">Nama menu<input required maxLength={120} value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} placeholder="Contoh: Nasi goreng" /></label>
+          <label className="menu-field">Kategori<select value={draft.category_id ?? ''} onChange={(event) => setDraft({ ...draft, category_id: event.target.value ? Number(event.target.value) : null })}><option value="">Tanpa kategori</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label className="menu-field">Harga (rupiah)<input required type="number" min="0" max="9007199254740991" step="1" value={draft.price} onChange={(event) => setDraft({ ...draft, price: Number(event.target.value) })} /></label>
+          <label className="menu-field">Stok awal<input required type="number" min="0" max="4294967295" step="1" value={draft.stock} onChange={(event) => setDraft({ ...draft, stock: Number(event.target.value) })} /></label>
+          <label className="menu-field">Batas stok menipis<input required type="number" min="0" max="4294967295" step="1" value={draft.low_stock_threshold} onChange={(event) => setDraft({ ...draft, low_stock_threshold: Number(event.target.value) })} /></label>
+          <label className="menu-field menu-field-wide">URL foto menu <span className="field-hint">Opsional, gunakan tautan gambar http atau https.</span><input type="url" value={draft.image_url ?? ''} onChange={(event) => setDraft({ ...draft, image_url: event.target.value || null })} placeholder="https://..." /></label>
+          <label className="menu-availability"><input type="checkbox" checked={draft.is_available} onChange={(event) => setDraft({ ...draft, is_available: event.target.checked })} />Tampilkan menu di kasir</label>
+          <button className="primary menu-save" disabled={busy}>{busy ? 'Menyimpan…' : editing ? 'Simpan perubahan' : 'Tambahkan menu'}</button>
+        </form>
+        <form className="category-create" onSubmit={addCategory}><label className="menu-field">Kategori baru<input required maxLength={80} value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Contoh: Minuman" /></label><button className="outline" disabled={busy}>Tambah kategori</button></form>
+      </section>
+      <section className="panel menu-list-panel">
+        <div className="panel-heading menu-list-heading"><div><h2>Daftar menu</h2><p>{products.length} menu tersimpan, termasuk yang dinonaktifkan.</p></div><label className="menu-search">Cari menu<input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Nama menu" /></label></div>
+        {visibleProducts.length ? <div className="table-wrap"><table className="menu-table"><thead><tr><th>MENU</th><th>KATEGORI</th><th>HARGA</th><th>STOK</th><th>STATUS</th><th>AKSI</th></tr></thead><tbody>{visibleProducts.map((product) => <tr key={product.id}><td>{product.name}</td><td>{product.category?.name ?? 'Tanpa kategori'}</td><td>{rupiah(product.price)}</td><td>{product.stock}</td><td><span className={`menu-status ${product.is_available ? 'available' : 'inactive'}`}>{product.is_available ? 'Aktif' : 'Nonaktif'}</span></td><td><div className="menu-actions"><button className="outline" disabled={busy} onClick={() => startEdit(product)}>Ubah</button>{product.is_available && <button className="menu-deactivate" disabled={busy} onClick={() => deactivate(product)}>Nonaktifkan</button>}</div></td></tr>)}</tbody></table></div> : <EmptyState title={query ? 'Menu tidak ditemukan' : 'Belum ada menu'} detail={query ? 'Coba cari dengan nama lain.' : 'Tambahkan menu melalui formulir untuk mulai mengisi katalog outlet.'} />}
+      </section>
+    </div>
   </section>;
 }
 
