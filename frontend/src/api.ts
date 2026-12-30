@@ -7,7 +7,7 @@ export type Order = { id: number; number: string; status: 'open' | 'paid'; order
 export type Dashboard = { sales_today: number; paid_transactions: number; available_products: number; low_stock_products: number; recent_transactions: Array<{ number: string; order_type: string; created_at: string; total: number; status: string }>; low_stock: Array<Pick<Product, 'id' | 'name' | 'stock'>> };
 export type LoginSettings = { image_url: string | null };
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+const API = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:8000/api');
 const API_ORIGIN = API.replace(/\/api\/?$/, '');
 
 function cookie(name: string) {

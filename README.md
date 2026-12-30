@@ -22,6 +22,19 @@ Migrasi hanya membuat skema; tidak ada seeder data dummy. Login aplikasi menggun
 
 Akun administrator dapat membuka **Pengaturan** dari sidebar untuk mengunggah atau menghapus foto sisi kiri halaman login. Foto menerima format JPG, PNG, atau WebP hingga 5 MB.
 
+## Deploy frontend dan backend
+
+Vercel hanya menjalankan frontend Vite pada konfigurasi ini. Backend Laravel dan PostgreSQL disiapkan untuk Render melalui `render.yaml` dan `backend/Dockerfile`. Vercel meneruskan request `/api/*` dan `/sanctum/csrf-cookie` melalui serverless function frontend, sehingga cookie Sanctum tetap berada pada origin website Vercel.
+
+1. Push repository ke GitHub, lalu pada Render pilih **New → Blueprint** dan hubungkan repository ini. Render membaca `render.yaml` untuk membuat layanan Laravel dan PostgreSQL. Blueprint ini meminta layanan web berbayar dan disk persisten 1 GB agar foto yang diunggah tidak hilang setelah deploy; tinjau harga di Render sebelum membuat resource.
+2. Saat diminta, isi `FRONTEND_URL` dengan origin Vercel produksi (contoh `https://nama-proyek.vercel.app`), `SESSION_DOMAIN` dengan hostname Vercel itu (contoh `nama-proyek.vercel.app`), dan `SANCTUM_STATEFUL_DOMAINS` dengan hostname yang sama. Jangan tambahkan `https://` pada dua nilai hostname tersebut.
+3. Jika URL layanan Render bukan `https://cashier-system-api.onrender.com`, ubah `APP_URL` di Render menjadi URL backend yang sebenarnya. Jalankan deploy dan pastikan `https://<backend>/up` menampilkan status berhasil.
+4. Pada Vercel import repository yang sama dan atur **Root Directory** ke `frontend`. Build command: `npm run build`; output directory: `dist`.
+5. Di Vercel tambahkan environment variable `BACKEND_URL` berisi URL backend Render tanpa `/api`, misalnya `https://cashier-system-api.onrender.com`. Hapus `VITE_API_URL` lama jika nilainya masih `http://localhost:8000/api`; production menggunakan proxy same-origin.
+6. Deploy ulang Vercel. Setelah selesai, buka website Vercel dan login menggunakan akun yang dibuat di backend Render dengan `php artisan cashier:user` melalui Shell layanan Render.
+
+Untuk development Laragon, biarkan `frontend/.env.local` memakai `VITE_API_URL=http://localhost:8000/api`, jalankan Laravel pada port 8000 dan Vite pada port 5173. `.env.local` hanya untuk lokal dan jangan di-commit.
+
 ## Skema database
 
 - `outlets` menyimpan pengaturan outlet dan tarif pajak.

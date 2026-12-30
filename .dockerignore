@@ -1,0 +1,13 @@
+.git
+.vercel
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/vendor
+frontend/dist
+frontend/.vercel
+backend/storage/app/public/*
+!backend/storage/app/public/.gitkeep
+backend/storage/logs/*
+!backend/storage/logs/.gitkeep

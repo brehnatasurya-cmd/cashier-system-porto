@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/sanctum/csrf-cookie",
+      "destination": "/api/sanctum/csrf-cookie"
+    }
+  ]
+}
