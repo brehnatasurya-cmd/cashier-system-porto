@@ -5,6 +5,7 @@ export type ProductInput = { name: string; category_id: number | null; price: nu
 export type OrderItem = { id: number; product_id: number; name: string; quantity: number; unit_price: number; line_total: number };
 export type Order = { id: number; number: string; status: 'open' | 'paid'; order_type: 'dine_in' | 'takeaway'; table_number: string | null; note: string | null; items: OrderItem[]; subtotal: number; tax: number; total: number };
 export type Dashboard = { sales_today: number; paid_transactions: number; available_products: number; low_stock_products: number; recent_transactions: Array<{ number: string; order_type: string; created_at: string; total: number; status: string }>; low_stock: Array<Pick<Product, 'id' | 'name' | 'stock'>> };
+export type LoginSettings = { image_url: string | null };
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 const API_ORIGIN = API.replace(/\/api\/?$/, '');
@@ -45,6 +46,13 @@ function productForm(values: ProductInput) {
 }
 
 export const api = {
+  loginSettings: () => request<LoginSettings>('/login-settings'),
+  updateLoginImage: (image: File | null, removeImage: boolean) => {
+    const body = new FormData();
+    body.append('remove_image', removeImage ? '1' : '0');
+    if (image) body.append('image', image);
+    return request<LoginSettings>('/settings/login-image', { method: 'POST', body });
+  },
   login: async (username: string, password: string) => { await csrf(); return request<{ user: User }>('/login', { method: 'POST', body: JSON.stringify({ username, password }) }); },
   me: () => request<{ user: User }>('/me'),
   logout: () => request<void>('/logout', { method: 'POST' }),

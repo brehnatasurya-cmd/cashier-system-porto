@@ -20,6 +20,8 @@ Belum ada akun, outlet, kategori, produk, atau transaksi bawaan. Data pertama ha
 
 Migrasi hanya membuat skema; tidak ada seeder data dummy. Login aplikasi menggunakan sesi Sanctum dan cookie CSRF untuk SPA pihak pertama.
 
+Akun administrator dapat membuka **Pengaturan** dari sidebar untuk mengunggah atau menghapus foto sisi kiri halaman login. Foto menerima format JPG, PNG, atau WebP hingga 5 MB.
+
 ## Skema database
 
 - `outlets` menyimpan pengaturan outlet dan tarif pajak.

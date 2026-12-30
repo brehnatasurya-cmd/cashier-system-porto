@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { api, type Category, type Dashboard, type Order, type Product, type ProductInput, rupiah, type User } from './api';
 
-type Page = 'dashboard' | 'pos' | 'menu' | 'payment' | 'success';
+type Page = 'dashboard' | 'pos' | 'menu' | 'settings' | 'payment' | 'success';
 type IconName = 'brand' | 'dashboard' | 'pos' | 'menu' | 'stock' | 'history' | 'report' | 'settings' | 'logout' | 'calendar' | 'bell' | 'person' | 'chevron' | 'arrow' | 'receipt' | 'warning' | 'search' | 'plus' | 'minus' | 'bag' | 'note' | 'back' | 'check' | 'print' | 'user' | 'lock' | 'eye' | 'cash' | 'qris' | 'card' | 'close';
 
 const navItems: { id: Page | 'menu-admin' | 'stock-admin' | 'history-admin' | 'report-admin'; label: string; icon: IconName; ready: boolean }[] = [
@@ -31,6 +31,7 @@ export default function App() {
   const [method, setMethod] = useState('cash');
   const [received, setReceived] = useState('');
   const [change, setChange] = useState(0);
+  const [loginImageUrl, setLoginImageUrl] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     const result = await api.dashboard();
@@ -50,6 +51,10 @@ export default function App() {
   }, [loadDashboard]);
 
   useEffect(() => {
+    api.loginSettings().then(({ image_url }) => setLoginImageUrl(image_url)).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
     if (user && (page === 'pos' || page === 'menu')) loadProducts(page === 'menu').catch((cause: unknown) => setError(errorMessage(cause)));
   }, [user, page, loadProducts]);
 
@@ -61,7 +66,7 @@ export default function App() {
   const filteredProducts = useMemo(() => products.filter((product) => category === null || product.category_id === category), [products, category]);
 
   if (loading) return <div className="loading-screen" aria-live="polite">Memuat ruang kasir</div>;
-  if (!user) return <Login onLogin={(nextUser) => {
+  if (!user) return <Login imageUrl={loginImageUrl} onLogin={(nextUser) => {
     setUser(nextUser);
     loadDashboard().catch((cause: unknown) => setError(errorMessage(cause)));
   }} />;
@@ -108,14 +113,15 @@ export default function App() {
     setPage('dashboard');
   });
 
-  const heading = page === 'pos' ? 'Kasir / POS' : page === 'menu' ? 'Manajemen Menu' : page === 'payment' ? 'Pembayaran' : page === 'success' ? 'Transaksi selesai' : 'Dashboard';
+  const heading = page === 'pos' ? 'Kasir / POS' : page === 'menu' ? 'Manajemen Menu' : page === 'settings' ? 'Pengaturan Dashboard' : page === 'payment' ? 'Pembayaran' : page === 'success' ? 'Transaksi selesai' : 'Dashboard';
   return <div className="app-shell">
-    <Sidebar page={page} outletName={user.outlet.name} onNavigate={setPage} onLogout={signOut} onSettings={() => setError('Pengaturan belum tersedia.')} />
+    <Sidebar page={page} outletName={user.outlet.name} canManageSettings={user.role === 'admin'} onNavigate={setPage} onLogout={signOut} onSettings={() => setPage('settings')} />
     <main className="workspace">
       <Topbar heading={heading} user={user} onNotifications={() => setNotice('Tidak ada notifikasi baru.')} />
       {error && <Notice kind="error" onClose={() => setError('')}>{error}</Notice>}
       {notice && <Notice kind="success" onClose={() => setNotice('')}>{notice}</Notice>}
       {page === 'dashboard' && <DashboardPage data={dashboard} outletName={user.outlet.name} userName={user.name} onOpenPOS={() => setPage('pos')} />}
+      {page === 'settings' && user.role === 'admin' && <LoginImageSettings currentImageUrl={loginImageUrl} onUpdated={setLoginImageUrl} />}
       {page === 'menu' && <MenuManagementPage
         products={products} categories={categories}
         onCreate={async (values) => { await api.createProduct(values); await loadProducts(true); setNotice('Menu berhasil ditambahkan.'); }}
@@ -171,7 +177,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{shapes[name]}</svg>;
 }
 
-function Sidebar({ page, outletName, onNavigate, onLogout, onSettings }: { page: Page; outletName: string; onNavigate: (page: Page) => void; onLogout: () => void; onSettings: () => void }) {
+function Sidebar({ page, outletName, canManageSettings, onNavigate, onLogout, onSettings }: { page: Page; outletName: string; canManageSettings: boolean; onNavigate: (page: Page) => void; onLogout: () => void; onSettings: () => void }) {
   const activePage = page === 'payment' || page === 'success' ? 'pos' : page;
   return <aside className="sidebar">
     <a className="brand" href="#dashboard" onClick={(event) => { event.preventDefault(); onNavigate('dashboard'); }}>
@@ -180,7 +186,7 @@ function Sidebar({ page, outletName, onNavigate, onLogout, onSettings }: { page:
     <div className="outlet"><span className="online-dot"/><span><b>{outletName}</b><small>Outlet utama</small></span></div>
     <p className="nav-label">WORKSPACE</p>
     <nav aria-label="Navigasi utama">{navItems.map((item) => <button key={item.id} disabled={!item.ready} title={!item.ready ? 'Belum tersedia' : undefined} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => { if (item.id === 'dashboard' || item.id === 'pos' || item.id === 'menu') onNavigate(item.id); }}><Icon name={item.icon} size={18}/>{item.label}</button>)}</nav>
-    <div className="side-bottom"><button className="nav-item" onClick={onSettings}><Icon name="settings"/>Pengaturan</button><button className="nav-item logout-item" onClick={onLogout}><Icon name="logout"/>Logout</button></div>
+    <div className="side-bottom">{canManageSettings && <button className={`nav-item ${page === 'settings' ? 'active' : ''}`} aria-current={page === 'settings' ? 'page' : undefined} onClick={onSettings}><Icon name="settings"/>Pengaturan</button>}<button className="nav-item logout-item" onClick={onLogout}><Icon name="logout"/>Logout</button></div>
   </aside>;
 }
 
@@ -193,7 +199,7 @@ function Notice({ kind, children, onClose }: { kind: 'error' | 'success'; childr
   return <div className={`notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}<button onClick={onClose} aria-label="Tutup pesan"><Icon name="close" size={16}/></button></div>;
 }
 
-function Login({ onLogin }: { onLogin: (user: User) => void }) {
+function Login({ imageUrl, onLogin }: { imageUrl: string | null; onLogin: (user: User) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -206,13 +212,72 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
     finally { setBusy(false); }
   };
   return <main className="login-layout">
-    <section className="login-brand-panel"><div className="login-logo"><span className="brand-mark"><Icon name="brand" size={23}/></span><span><b>Cashier System</b><small>POINT OF SALE</small></span></div><div className="brand-copy"><p>RUANG KERJA KASIR</p><h1>Layanan lancar.<br/>Transaksi rapi.</h1><span>Kelola pesanan, pembayaran, dan stok dari satu tempat.</span><footer><span>UNTUK RESTORAN &amp; KEDAI KOPI</span><span>01 / CASHIER SYSTEM</span></footer></div></section>
+    <section className="login-brand-panel" style={imageUrl ? { backgroundImage: `url("${imageUrl}")` } : undefined}><div className="login-logo"><span className="brand-mark"><Icon name="brand" size={23}/></span><span><b>Cashier System</b><small>POINT OF SALE</small></span></div><div className="brand-copy"><p>RUANG KERJA KASIR</p><h1>Layanan lancar.<br/>Transaksi rapi.</h1><span>Kelola pesanan, pembayaran, dan stok dari satu tempat.</span><footer><span>UNTUK RESTORAN &amp; KEDAI KOPI</span><span>01 / CASHIER SYSTEM</span></footer></div></section>
     <section className="login-form-panel"><form onSubmit={submit}><span className="eyebrow">AKSES KASIR</span><h2>Masuk ke akun</h2><p>Gunakan akun kasir untuk memulai shift Anda.</p>
       <label>Username<div className="login-input"><Icon name="user" size={18}/><input autoComplete="username" required value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Username"/></div></label>
       <label>Password<div className="login-input"><Icon name="lock" size={18}/><input autoComplete="current-password" required type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password"/><button type="button" className="show-password" aria-label={showPassword ? 'Sembunyikan password' : 'Tampilkan password'} onClick={() => setShowPassword(!showPassword)}><Icon name="eye" size={18}/></button></div></label>
       {error && <div className="login-error" role="alert">{error}</div>}<button className="primary full login-submit" disabled={busy}>{busy ? 'Memeriksa…' : <>Login <Icon name="arrow" size={18}/></>}</button><div className="help">Tidak bisa masuk? <span>Hubungi administrator</span></div>
     </form></section>
   </main>;
+}
+
+function LoginImageSettings({ currentImageUrl, onUpdated }: { currentImageUrl: string | null; onUpdated: (url: string | null) => void }) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState<File | null>(null);
+  const [removeImage, setRemoveImage] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  useEffect(() => {
+    if (!image) { setPreviewUrl(null); return; }
+    const url = URL.createObjectURL(image);
+    setPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [image]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await api.updateLoginImage(image, removeImage);
+      onUpdated(result.image_url);
+      setImage(null);
+      setRemoveImage(false);
+      if (fileInput.current) fileInput.current.value = '';
+      setNotice('Foto halaman login berhasil diperbarui.');
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const displayedImage = image ? previewUrl : removeImage ? null : currentImageUrl;
+
+  return <section className="page-content settings-page">
+    <div className="page-heading"><div><h1>Pengaturan Dashboard</h1><p>Atur foto yang tampil di sisi kiri halaman login kasir.</p></div></div>
+    {error && <div className="menu-form-error" role="alert">{error}</div>}
+    {notice && <div className="settings-success" role="status">{notice}</div>}
+    <section className="panel login-image-settings">
+      <div className="panel-heading"><div><h2>Foto halaman login</h2><p>Unggah gambar dari perangkat. Foto ini terlihat sebelum pengguna masuk.</p></div></div>
+      <form onSubmit={submit}>
+        <div className="login-image-preview" aria-live="polite">
+          {displayedImage ? <img src={displayedImage} alt={image ? `Pratinjau ${image.name}` : 'Foto halaman login saat ini'} /> : <div className="login-image-empty">Tampilan gradasi bawaan digunakan</div>}
+        </div>
+        <label className="menu-field login-image-picker" htmlFor="login-image-file">Pilih foto <span className="field-hint">JPG, PNG, atau WebP · maksimal 5 MB.</span>
+          <input ref={fileInput} id="login-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => { setImage(event.target.files?.[0] ?? null); setRemoveImage(false); }} />
+        </label>
+        <div className="login-image-actions">
+          {removeImage ? <button type="button" className="outline" onClick={() => setRemoveImage(false)}>Batalkan penghapusan</button> : (image || currentImageUrl) && <button type="button" className="outline" onClick={() => { if (image) { setImage(null); if (fileInput.current) fileInput.current.value = ''; } else setRemoveImage(true); }}>{image ? 'Batalkan pilihan' : 'Hapus foto'}</button>}
+          <button className="primary" disabled={busy || (!image && !removeImage)}>{busy ? 'Menyimpan…' : 'Simpan foto'}</button>
+        </div>
+      </form>
+    </section>
+  </section>;
 }
 
 function DashboardPage({ data, outletName, userName, onOpenPOS }: { data: Dashboard | null; outletName: string; userName: string; onOpenPOS: () => void }) {
